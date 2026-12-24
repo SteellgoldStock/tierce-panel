@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Tiercé : le pronostic",
-  "version": "1.0",
-  "description": "Prédit le vainqueur de la prochaine course du Royaume à partir des statistiques publiques.",
+  "version": "1.1",
+  "description": "Prédit le vainqueur de chaque course à venir du Royaume à partir des statistiques publiques.",
   "permissions": [
     "sidePanel"
   ],

@@ -7,13 +7,26 @@ assert.deepStrictEqual(parseLiteral('x={a:.5,b:new Date(12),c:"{d:.1}",e:[-.2,vo
   { a: 0.5, b: 12, c: '{d:.1}', e: [-0.2, null] });
 assert.throws(() => parseLiteral('{a:alert(1)}', 0));
 
-const { race, races, horses } = await load();
+const { race, upcoming, races, horses } = await load();
+assert.ok(upcoming.length >= 1 && upcoming.every(r => Number.isInteger(r.number) && Number.isInteger(r.startsAt)));
+console.log('à venir', upcoming.map(r => `n° ${r.number} ${r.name}`).join(' | '));
 const model = train(races);
 const ranking = predict(model, race.track, horses);
 assert.ok(Math.abs(ranking.reduce((t, h) => t + h.win, 0) - 1) < 1e-6);
 console.log(`Course ${race.number} ${race.track.name}, ${races.length} courses, ${model.samples} temps, erreur ${model.sigma.toFixed(1)} s`);
 console.log('poids', model.w.map(v => v.toFixed(1)).join(' '));
 for (const h of ranking) console.log(h.number, h.name.padEnd(12), (h.win * 100).toFixed(1).padStart(5) + ' %', (h.top3 * 100).toFixed(0).padStart(3) + ' % podium');
+
+// Une autre course à venir se charge et se pronostique avec le même modèle (cache de la session).
+const other = upcoming.find(r => r.number !== race.number);
+if (other) {
+  const next = await load({ number: other.number });
+  assert.strictEqual(next.race.number, other.number);
+  assert.ok(next.horses.every(h => h.stats && Number.isInteger(h.heightCM)));
+  const nextRanking = predict(model, next.race.track, next.horses);
+  assert.ok(Math.abs(nextRanking.reduce((t, h) => t + h.win, 0) - 1) < 1e-6);
+  console.log(`Course ${other.number} ${next.race.track.name} : favori ${nextRanking[0].name} à ${(nextRanking[0].win * 100).toFixed(1)} %`);
+}
 
 // Validation : chaque course est pronostiquée par un modèle qui ne l'a pas vue.
 const camille = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) : null;

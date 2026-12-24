@@ -6,7 +6,7 @@ const OBSTACLES = {
   wide_hurdle: ['Haie large', 'wide-hurdle'], water: ['Rivière', 'water'],
   series: ['Série serrée', 'series'], mound: ['Butte', 'mound'],
 };
-const TERRAINS = { turf: ['Lisse', '#6B4423'], mud: ['Boue', '#4F331B'], sand: ['Sable', '#C9A36A'] };
+const TERRAINS = { turf: ['Lisse', '#6B4423'], mud: ['Boue', '#4F331B'], sand: ['Sable', '#C9A36A'], ice: ['Glissant', '#A9CFEA'] };
 const STATS = { speed: 'Vitesse', start: 'Départ', stamina: 'Endurance', jumping: 'Détente',
   stride: 'Foulée', agility: 'Agilité', power: 'Puissance', mental: 'Mental' };
 
@@ -30,6 +30,7 @@ const frame = (...children) => el('div', 'bg-frame p-1 pixel-corners', el('div',
 const title = text => el('h2', 'font-pixel text-[44px] leading-11', text);
 const num = (v, digits = 0) => v.toLocaleString('fr-FR', { maximumFractionDigits: digits, minimumFractionDigits: digits });
 const pct = v => v > 0 && v < 0.01 ? '<1 %' : `${num(v * 100)} %`;
+const when = ms => new Date(ms).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 
 function button(label, onClick) {
   const node = el('button', 'group block shrink-0 cursor-pointer bg-frame p-1 pixel-corners outline-none hover:bg-white focus-visible:bg-white',
@@ -56,14 +57,29 @@ function loadStyles(urls) {
 
 function header() {
   return el('div', 'flex flex-wrap items-end justify-between gap-4 pt-3',
-    el('h1', 'font-pixel text-[80px] leading-16', 'Tiercé'), button('Actualiser', refresh));
+    el('h1', 'font-pixel text-[80px] leading-16', 'Tiercé'), button('Actualiser', () => refresh({ clear: true })));
+}
+
+// Les courses à venir : un onglet par course, on choisit celle qu'on veut pronostiquer.
+function raceTabs(upcoming, current) {
+  return el('div', 'flex gap-2 overflow-x-auto pb-1', ...upcoming.map(r => {
+    const active = r.number === current;
+    const node = el('button',
+      `shrink-0 cursor-pointer p-1 pixel-corners outline-none ${active ? 'bg-white' : 'bg-frame hover:bg-white focus-visible:bg-white'}`,
+      el('span', `flex h-14 flex-col items-start justify-center px-4 text-left pixel-corners ${active ? 'bg-grass' : 'bg-card'}`,
+        el('span', 'text-lg leading-5 text-caption whitespace-nowrap', `n° ${r.number}, ${when(r.startsAt)}`),
+        el('span', 'font-pixel text-[28px] leading-7 whitespace-nowrap', r.name)));
+    node.type = 'button';
+    node.setAttribute('aria-current', active ? 'page' : 'false');
+    node.addEventListener('click', () => { if (!active) pick(r.number); });
+    return node;
+  }));
 }
 
 function trackCard(race) {
   const { track } = race;
   const counts = {};
   for (const o of track.obstacles) counts[o.type] = (counts[o.type] ?? 0) + 1;
-  const when = new Date(race.startsAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
   const terrain = el('div', 'flex h-3.5', ...track.segments.map(s => {
     const part = el('span');
     part.style.cssText = `flex:${s.to - s.from};background:${TERRAINS[s.terrain]?.[1] ?? '#A9CFEA'}`;
@@ -77,7 +93,7 @@ function trackCard(race) {
   }));
   return frame(
     el('div', 'flex flex-col gap-1',
-      el('span', 'text-lg text-caption', `Course n° ${race.number}, ${when}`),
+      el('span', 'text-lg text-caption', `Course n° ${race.number}, ${when(race.startsAt)}`),
       el('h2', 'font-pixel text-[44px] leading-11', track.name),
       el('span', 'font-pixel text-[32px] leading-8', `${num(track.distance)} m`)),
     terrain, legend,
@@ -123,16 +139,36 @@ function runnerCard(h, rank, races) {
 }
 
 let busy = false;
-async function refresh() {
+let selected = null;
+
+async function pick(number) {
+  selected = number;
+  await refresh();
+}
+
+async function refresh({ clear = false } = {}) {
   if (busy) return;
   busy = true;
   app.replaceChildren(el('p', 'text-lg text-caption', 'Lecture de la course et des chevaux…'));
   try {
-    const { race, races, horses, stylesheets } = await load();
+    let data;
+    try {
+      data = await load({ number: selected, refresh: clear });
+    } catch (error) {
+      if (selected == null) throw error;
+      selected = null;
+      data = await load({ refresh: clear });
+    }
+    // La course choisie n'est plus au programme (partie ou annulée) : retour à la prochaine.
+    if (selected != null && !data.upcoming.some(r => r.number === selected)) {
+      selected = null;
+      data = await load({ refresh: clear });
+    }
+    const { race, upcoming, races, horses, stylesheets } = data;
     await loadStyles(stylesheets);
     const model = train(races);
     const ranking = predict(model, race.track, horses);
-    app.replaceChildren(header(), winnerCard(ranking[0], races), trackCard(race),
+    app.replaceChildren(header(), raceTabs(upcoming, race.number), winnerCard(ranking[0], races), trackCard(race),
       el('section', 'flex flex-col gap-4', title('Partants'),
         el('ol', 'flex flex-col gap-2', ...ranking.map((h, i) => runnerCard(h, i + 1, races)))),
       el('p', 'text-lg text-caption',
