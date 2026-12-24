@@ -1,1 +1,3 @@
 *.zip
+android/build/
+android/.keystore/
