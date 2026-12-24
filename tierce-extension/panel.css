@@ -1,0 +1,4 @@
+/* Le style vient des feuilles du site, chargées à l'exécution. Ici, seulement l'attente. */
+html, body { margin: 0; background: #0b1a10; color: #fff; }
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
