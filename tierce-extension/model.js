@@ -182,16 +182,34 @@ async function get(path) {
   return res.text();
 }
 
-export async function load() {
-  const [course, history] = await Promise.all([get('/games/tierce'), get('/games/tierce/history')]);
-  const { race } = pageData(course, o => o.race?.runners && o.race?.track);
-  // ponytail: les 60 dernières courses, sans cache. Mettre en cache si le site rame.
+// Les pages lues pendant la session sont gardées : changer de course ne relance que ce qui manque.
+const memo = new Map();
+function cached(key, make) {
+  if (!memo.has(key)) {
+    const pending = make();
+    memo.set(key, pending);
+    pending.catch(() => memo.delete(key));
+  }
+  return memo.get(key);
+}
+export function forget() {
+  memo.clear();
+}
+const page = path => cached(path, () => get(path));
+
+// number null : la prochaine course. Sinon la course demandée, par son numéro.
+// refresh vide le cache (bouton Actualiser).
+export async function load({ number = null, refresh = false } = {}) {
+  if (refresh) forget();
+  const html = await page(number == null ? '/games/tierce' : `/games/tierce/races/${number}`);
+  const { race, upcoming } = pageData(html, o => Array.isArray(o.upcoming) && o.race?.runners && o.race?.track);
+  const history = await page('/games/tierce/history');
   const ids = [...new Set([...history.matchAll(/races\/(\d+)/g)].map(m => +m[1]))].sort((a, b) => b - a).slice(0, 60);
   const [races, horses] = await Promise.all([
-    Promise.all(ids.map(async id => pageData(await get(`/games/tierce/races/${id}`), o => o.replay && o.runners))),
-    Promise.all(race.runners.map(async r => ({ ...r, ...parseHorse(await get(`/games/tierce/horses/${encodeURIComponent(r.slug)}`)) }))),
+    Promise.all(ids.map(async id => pageData(await page(`/games/tierce/races/${id}`), o => o.replay && o.runners))),
+    Promise.all(race.runners.map(async r => ({ ...r, ...parseHorse(await page(`/games/tierce/horses/${encodeURIComponent(r.slug)}`)) }))),
   ]);
-  const stylesheets = [...course.matchAll(/href="([^"]+\.css)"/g)].map(m => new URL(m[1], `${BASE}/games/tierce`))
+  const stylesheets = [...html.matchAll(/href="([^"]+\.css)"/g)].map(m => new URL(m[1], `${BASE}/games/tierce`))
     .filter(u => u.origin === BASE).map(u => u.href);
-  return { race, races: races.filter(r => r.finished), horses, stylesheets };
+  return { race, upcoming, races: races.filter(r => r.finished), horses, stylesheets };
 }
